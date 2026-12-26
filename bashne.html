@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Баше — игра в спички</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    font-family:'Segoe UI', Arial, sans-serif;
+    min-height:100vh;
+    background:linear-gradient(135deg,#0f2027 0%,#203a43 50%,#2c5364 100%);
+    color:#e8f1f2; display:flex; flex-direction:column; align-items:center;
+    padding:20px;
+  }
+  h1 { font-size:2rem; margin:10px 0 4px; text-shadow:0 2px 8px rgba(0,0,0,.5); }
+  .sub { color:#9fc4d0; margin-bottom:14px; text-align:center; }
+  .panel {
+    background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.15);
+    border-radius:16px; padding:22px 26px; width:100%; max-width:640px;
+    box-shadow:0 8px 32px rgba(0,0,0,.4); backdrop-filter:blur(6px);
+  }
+  .matches {
+    display:flex; flex-wrap:wrap; gap:12px; justify-content:center;
+    min-height:110px; align-items:center; margin-bottom:16px;
+  }
+  .match {
+    width:14px; height:96px; border-radius:7px; position:relative;
+    background:linear-gradient(90deg,#d9a05b,#f0c987);
+    box-shadow:0 3px 6px rgba(0,0,0,.45); cursor:default;
+    transition:transform .3s, opacity .4s;
+  }
+  .match::before {
+    content:''; position:absolute; top:-10px; left:2.5px;
+    width:9px; height:16px; border-radius:45% 45% 40% 40%;
+    background:radial-gradient(circle at 35% 30%, #ff6b6b, #a11212);
+  }
+  .match.taken { transform:translateY(30px) rotate(12deg); opacity:0; }
+  .status { text-align:center; font-size:1.1rem; min-height:56px; margin-bottom:10px; }
+  .status.win { color:#5dd39e; font-weight:bold; font-size:1.3rem; }
+  .status.lose { color:#ff7b7b; font-weight:bold; font-size:1.3rem; }
+  .status .log { font-size:.85rem; color:#9fc4d0; margin-top:6px; white-space:pre-line; }
+  .controls { display:flex; gap:12px; justify-content:center; flex-wrap:wrap; }
+  button {
+    font-size:1rem; padding:12px 22px; border:none; border-radius:10px;
+    cursor:pointer; transition:transform .15s, box-shadow .15s;
+    font-weight:600;
+  }
+  button:active { transform:scale(.95); }
+  .btn-take { background:linear-gradient(135deg,#f7971e,#ffd200); color:#3a2a00; }
+  .btn-take:hover { box-shadow:0 4px 14px rgba(255,210,0,.4); }
+  .btn-take:disabled { opacity:.35; cursor:not-allowed; box-shadow:none; }
+  .btn-hint { background:linear-gradient(135deg,#5ee7df,#66a6ff); color:#062033; }
+  .btn-again { background:linear-gradient(135deg,#5dd39e,#34a86b); color:#0d2b1a; }
+  .btn-menu { background:rgba(255,255,255,.15); color:#e8f1f2; border:1px solid rgba(255,255,255,.25); }
+  .menu { display:flex; flex-direction:column; align-items:center; gap:14px; }
+  .menu p { color:#9fc4d0; text-align:center; line-height:1.5; }
+  .levels { display:flex; flex-direction:column; gap:10px; width:100%; max-width:340px; }
+  .lvl {
+    padding:14px 18px; border-radius:12px; text-align:left;
+    background:rgba(255,255,255,.1); color:#e8f1f2;
+    border:1px solid rgba(255,255,255,.2); font-size:1rem;
+  }
+  .lvl:hover { background:rgba(255,255,255,.2); }
+  .lvl small { display:block; font-weight:400; color:#9fc4d0; margin-top:3px; font-size:.8rem; }
+  .hidden { display:none !important; }
+  .score { text-align:center; color:#9fc4d0; margin-top:10px; font-size:.9rem; }
+</style>
+</head>
+<body>
+<h1>🔥 Игра Баше</h1>
+<div class="sub">Кто возьмёт последнюю спичку — тот проиграл. Берите 1, 2 или 3 за ход.</div>
+
+<div class="panel" id="menu">
+  <div class="menu">
+    <p>Выберите уровень сложности:</p>
+    <div class="levels">
+      <button class="lvl" onclick="start(0)">🌙 Легко<small>Бот часто ошибается — разминка</small></button>
+      <button class="lvl" onclick="start(1)">⚔️ Средне<small>Бот иногда просчитывает</small></button>
+      <button class="lvl" onclick="start(2)">🗡️ Сложно<small>Бот почти не ошибается</small></button>
+      <button class="lvl" onclick="start(3)">💀 Невозможно<small>Бот играет идеально и ходит первым</small></button>
+    </div>
+  </div>
+</div>
+
+<div class="panel hidden" id="game">
+  <div class="matches" id="matches"></div>
+  <div class="status" id="status"></div>
+  <div class="controls" id="controls">
+    <button class="btn-take" onclick="take(1)">Взять 1</button>
+    <button class="btn-take" onclick="take(2)">Взять 2</button>
+    <button class="btn-take" onclick="take(3)">Взять 3</button>
+    <button class="btn-hint" id="hintBtn" onclick="hint()">💡 Подсказка (1)</button>
+  </div>
+  <div class="controls hidden" id="endControls">
+    <button class="btn-again" onclick="restart()">Играть снова</button>
+    <button class="btn-menu" onclick="toMenu()">В меню</button>
+  </div>
+  <div class="score" id="score"></div>
+</div>
+
+<script>
+let n, level, hintUsed, over, wins, losses, busy;
+wins = 0; losses = 0;
+
+const LEVELS = ['Легко','Средне','Сложно','Невозможно'];
+const OPTIMAL = [0.3, 0.5, 0.85, 1.0];
+
+function optimalMove(cnt) {
+  const m = (cnt - 1) % 4;              // оставить сопернику остаток 1 по модулю 4
+  return m >= 1 ? m : Math.floor(Math.random()*3)+1;
+}
+function botMove() {
+  if (Math.random() < OPTIMAL[level]) return optimalMove(n);
+  return Math.floor(Math.random()*3)+1;
+}
+function render() {
+  const box = document.getElementById('matches');
+  box.innerHTML = '';
+  for (let i=0;i<n;i++){
+    const m = document.createElement('div');
+    m.className = 'match';
+    box.appendChild(m);
+  }
+}
+function updateStatus(text, cls) {
+  const s = document.getElementById('status');
+  s.className = 'status' + (cls ? ' ' + cls : '');
+  s.innerHTML = text;
+}
+function setButtons(on) {
+  document.querySelectorAll('.btn-take').forEach(b => b.disabled = !on || n < 2 && b.textContent.includes('2') || n < 3 && b.textContent.includes('3'));
+  document.getElementById('hintBtn').disabled = !on || hintUsed;
+}
+function log() {
+  const hist = history.slice(-4).join(' · ');
+  return '<div class="log">' + hist + '</div>';
+}
+let history = [];
+
+function start(lv) {
+  level = lv;
+  n = 15; hintUsed = false; over = false; busy = false; history = [];
+  document.getElementById('menu').classList.add('hidden');
+  document.getElementById('game').classList.remove('hidden');
+  document.getElementById('controls').classList.remove('hidden');
+  document.getElementById('endControls').classList.add('hidden');
+  document.getElementById('hintBtn').classList.remove('hidden');
+  render();
+  const first = (level === 3);
+  updateStatus('Уровень: ' + LEVELS[level] + '. Спичек: <b>15</b>.<br>' +
+    (first ? 'Бот ходит первым...' : 'Ваш ход — берите 1, 2 или 3.'));
+  if (first) setTimeout(botTurn, 700); else setButtons(true);
+}
+function restart() { start(level); }
+function toMenu() {
+  document.getElementById('game').classList.add('hidden');
+  document.getElementById('menu').classList.remove('hidden');
+}
+function updateScore() {
+  document.getElementById('score').textContent =
+    'Счёт — победы: ' + wins + ' · поражения: ' + losses;
+}
+function take(k) {
+  if (over || busy || k > n) return;
+  busy = true;
+  n -= k;
+  history.push('Вы: −' + k);
+  removeMatches(k);
+  updateScore();
+  if (n === 0) { end(false); return; }
+  updateStatus('Вы взяли ' + k + '. Спичек осталось: <b>' + n + '</b>. Ходит бот...' + log());
+  setButtons(false);
+  setTimeout(botTurn, 800);
+}
+function removeMatches(k) {
+  const list = document.querySelectorAll('.match:not(.taken)');
+  for (let i = list.length-1; i >= list.length-k; i--) list[i].classList.add('taken');
+}
+function botTurn() {
+  const k = botMove();
+  n -= k;
+  history.push('Бот: −' + k);
+  removeMatches(k);
+  updateScore();
+  if (n === 0) { end(true); return; }
+  busy = false;
+  updateStatus('Бот взял ' + k + '. Спичек осталось: <b>' + n + '</b>. Ваш ход.' + log());
+  setButtons(true);
+}
+function end(playerWon) {
+  over = true;
+  setButtons(false);
+  document.getElementById('controls').classList.add('hidden');
+  document.getElementById('endControls').classList.remove('hidden');
+  if (playerWon) { wins++; updateStatus('🏆 Вы победили! Бот взял последнюю спичку.', 'win'); }
+  else { losses++; updateStatus('💀 Вы проиграли — последняя спичка ваша. Так работает «Баше»!', 'lose'); }
+  updateScore();
+}
+function hint() {
+  if (hintUsed || over) return;
+  hintUsed = true;
+  setButtons(true);
+  let msg;
+  if (n % 4 === 1) msg = 'Увы: сейчас позиция проиграна против идеального бота. Берите 1–3 наугад и надейтесь на ошибку.';
+  else msg = 'Возьмите <b>' + (n % 4 - 1) + '</b> — оставите боту ' + (((n % 4 - 1) && n - (n%4-1)) || '') + (n - (n%4-1)) + ' спичек, а это ловушка: любое его взятие вернёт вам позицию с остатком 1.';
+  updateStatus('💡 ' + msg + log());
+}
+updateScore();
+</script>
+</body>
+</html>
